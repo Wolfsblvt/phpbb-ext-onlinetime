@@ -2,26 +2,28 @@ services:
     wolfsblvt.onlinetime.listener:
         class: wolfsblvt\onlinetime\event\listener
         arguments:
-            - @wolfsblvt.onlinetime.onlinetime
-            - @dbal.conn
-            - @path_helper
-            - @template
-            - @user
-            - @request
+            - '@wolfsblvt.onlinetime.tracker'
+            - '@auth'
+            - '@template'
+            - '@user'
+            - '@request'
         tags:
             - { name: event.listener }
-    wolfsblvt.onlinetime.onlinetime:
+
+    wolfsblvt.onlinetime.tracker:
         class: wolfsblvt\onlinetime\core\onlinetime
         arguments:
-            - @wolfsblvt.onlinetime.formatter
-            - @dbal.conn
-            - @config
-            - @template
-            - @user
-            - @auth
+            - '@dbal.conn'
+            - '@config'
+            - '@user'
+            - '@wolfsblvt.onlinetime.formatter'
+            - '%tables.wolfsblvt.onlinetime.online_time%'
+            - '%tables.wolfsblvt.onlinetime.online_time_days%'
+
     wolfsblvt.onlinetime.formatter:
         class: wolfsblvt\onlinetime\core\formatter
         arguments:
-            - @user
+            - '@user'
+
 imports:
     - { resource: tables.yml }

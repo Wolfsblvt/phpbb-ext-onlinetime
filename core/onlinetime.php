@@ -1,198 +1,181 @@
 <?php
-/**
- * 
- * User Online Time
- * 
- * @copyright (c) 2014 Wolfsblvt ( www.pinkes-forum.de )
- * @license http://opensource.org/licenses/gpl-2.0.php GNU General Public License v2
- * @author Wolfsblvt
- */
 
 namespace wolfsblvt\onlinetime\core;
 
+/** Records signed-in activity and reads per-member statistics. */
 class onlinetime
 {
-	/** @var \wolfsblvt\onlinetime\core\formatter */
-	protected $formatter;
-
-	/** @var \Symfony\Component\DependencyInjection\ContainerInterface */
-	protected $container;
-
 	/** @var \phpbb\db\driver\driver_interface */
 	protected $db;
 
 	/** @var \phpbb\config\config */
 	protected $config;
 
-	/** @var \phpbb\template\template */
-	protected $template;
-
 	/** @var \phpbb\user */
 	protected $user;
 
-	/** @var \phpbb\auth\auth */
-	protected $auth;
+	/** @var \wolfsblvt\onlinetime\core\formatter */
+	protected $formatter;
 
-	protected $TABLE_ONLINE_TIME;
-	protected $TABLE_ONLINE_TIME_DAYS;
+	/** @var string */
+	protected $onlineTimeTable;
+
+	/** @var string */
+	protected $onlineTimeDaysTable;
 
 	/**
-	 * Constructor
-	 *
-	 * @param \wolfsblvt\onlinetime\core\formatter	$formatter		Formatter
-	 * @param \phpbb\db\driver\driver_interface		$db				Database
-	 * @param \phpbb\config\config					$config			Config helper
-	 * @param \phpbb\template\template				$template		Template object
-	 * @param \phpbb\user							$user			User object
-	 * @param \phpbb\auth\auth						$auth			Auth object
+	 * @param \phpbb\db\driver\driver_interface $db
+	 * @param \phpbb\config\config $config
+	 * @param \phpbb\user $user
+	 * @param formatter $formatter
+	 * @param string $onlineTimeTable
+	 * @param string $onlineTimeDaysTable
 	 */
-	public function __construct(\wolfsblvt\onlinetime\core\formatter $formatter, \phpbb\db\driver\driver_interface $db, \phpbb\config\config $config, \phpbb\template\template $template, \phpbb\user $user, \phpbb\auth\auth $auth)
-	{
-		global $phpbb_container;
-
-		$this->container = &$phpbb_container;
-		$this->formatter = $formatter;
+	public function __construct(
+		\phpbb\db\driver\driver_interface $db,
+		\phpbb\config\config $config,
+		\phpbb\user $user,
+		formatter $formatter,
+		$onlineTimeTable,
+		$onlineTimeDaysTable
+	) {
 		$this->db = $db;
 		$this->config = $config;
-		$this->template = $template;
 		$this->user = $user;
-		$this->auth = $auth;
-
-		$this->TABLE_ONLINE_TIME = $this->container->getParameter('tables.wolfsblvt.onlinetime.online_time');
-		$this->TABLE_ONLINE_TIME_DAYS = $this->container->getParameter('tables.wolfsblvt.onlinetime.online_time_days');
-
-		// Add language vars
-		$this->user->add_lang_ext('wolfsblvt/onlinetime', 'onlinetime');
+		$this->formatter = $formatter;
+		$this->onlineTimeTable = $onlineTimeTable;
+		$this->onlineTimeDaysTable = $onlineTimeDaysTable;
 	}
 
 	/**
-	 * Adds the online time to user profile if it can be displayed
-	 * 
-	 * @param int $member_id The Id of the member
-	 * @param bool $is_invisible If the member is invisble.
+	 * Adds elapsed time for the signed-in user when their previous request is recent.
+	 *
 	 * @return void
 	 */
-	public function add_onlinetime_to_memberlist_view_profile($member_id, $is_invisible)
+	public function track_current_user()
 	{
-		// can you see the online time?
-		$i_can_see = $this->auth->acl_get('u_onlinetime_view');
-		if ($is_invisible && $member_id != $this->user->data['user_id'] && !$this->auth->acl_get('u_viewonline'))
+		$userId = (int) $this->user->data['user_id'];
+		if ($userId <= ANONYMOUS)
 		{
-			$i_can_see = false;
+			return;
 		}
 
-		if ($i_can_see)
-		{
-			// load total online time
-			$sql = 'SELECT user_total_time
-				FROM ' . $this->TABLE_ONLINE_TIME . "
-				WHERE user_id = $member_id";
-			$result = $this->db->sql_query($sql);
-			$onlinetime_total = (int) $this->db->sql_fetchfield('user_total_time');
-			$this->db->sql_freeresult($result);
-
-			// load averageonline time
-			$sql = 'SELECT AVG(day_total_time) as user_average_time
-				FROM ' . $this->TABLE_ONLINE_TIME_DAYS . "
-				WHERE user_id = $member_id";
-			$result = $this->db->sql_query($sql);
-			$onlinetime_average = (int) $this->db->sql_fetchfield('user_average_time');
-			$this->db->sql_freeresult($result);
-
-			$this->template->assign_vars(array(
-				'ONLINETIME_CAN_SEE'			=> true,
-				'ONLINETIME_TOTAL'				=> $this->formatter->format_timespan($onlinetime_total),
-				'ONLINETIME_AVERAGE'			=> $this->user->lang('ONLINETIME_AVERAGE', $this->formatter->format_timespan($onlinetime_average)),
-			));
-		}
-	}
-
-	/**
-	 * Updates the user online time
-	 * 
-	 * @return void
-	 */
-	public function update_user_online_time()
-	{
-		$user_id = $this->user->data['user_id'];
-
-		$new_time_to_add = 0;
-
-		// load lastonline time and total online time
-		$sql = 'SELECT *
-				FROM ' . $this->TABLE_ONLINE_TIME . "
-				WHERE user_id = $user_id";
+		$now = time();
+		$sql = 'SELECT user_last_action, user_total_time
+			FROM ' . $this->onlineTimeTable . '
+			WHERE user_id = ' . $userId;
 		$result = $this->db->sql_query($sql);
 		$row = $this->db->sql_fetchrow($result);
-		$user_online_data = $row;
 		$this->db->sql_freeresult($result);
 
-		if (isset($user_online_data) && isset($user_online_data['user_last_action']))
+		if (!$row)
 		{
-			$act_time = time();
-			$user_total_time = $user_online_data['user_total_time'];
-			$new_time_to_add = ($act_time - $user_online_data['user_last_action']);
-
-			if ($user_online_data['user_last_action'] > ($act_time - $this->config['load_online_time']*60))
-			{
-				$user_total_time = $user_total_time + $new_time_to_add;
-			}
-			else
-			{
-				// Was not online in the last XXX minutes, so day time should not be added up
-				$new_time_to_add = 0;
-			}
-
-			$sql = 'UPDATE ' . $this->TABLE_ONLINE_TIME . "
-					SET user_last_action = $act_time, user_total_time = $user_total_time
-					WHERE user_id = $user_id";
-			$this->db->sql_query($sql);
-		}
-		else
-		{
-			$new_time_to_add = 0;
-
-			$sql = 'INSERT INTO ' . $this->TABLE_ONLINE_TIME . ' ' . $this->db->sql_build_array('INSERT', array(
-				'user_id'			=> $user_id,
-				'user_last_action'	=> (int) time(),
-				'user_total_time'	=> 0));
-			$this->db->sql_query($sql);
+			$this->insert_online_time($userId, $now);
+			return;
 		}
 
-		$today = (int) strtotime('today');
-
-		// if new time exceeds midnight, we need to split it up
-		if (($new_time_to_add > 0) && ($user_online_data['user_last_action'] < $today))
+		$lastAction = (int) $row['user_last_action'];
+		if ($now <= $lastAction)
 		{
-			$time_from_yesterday = $today - $user_online_data['user_last_action'];
-
-			// add the time to the old day
-			$sql = 'UPDATE ' . $this->TABLE_ONLINE_TIME_DAYS . "
-				SET day_total_time = day_total_time + $time_from_yesterday
-				WHERE user_id = $user_id
-					AND day = " . (int) strtotime('yesterday');
-			$this->db->sql_query($sql);
-
-			$new_time_to_add -= $time_from_yesterday;
+			return;
 		}
 
-		// if day exists, update, otherwise insert
-		if ($user_online_data['user_last_action'] > $today)
+		$onlineWindow = max(0, (int) $this->config['load_online_time']) * 60;
+		$elapsed = ($lastAction > $now - $onlineWindow) ? $now - $lastAction : 0;
+		$sql = 'UPDATE ' . $this->onlineTimeTable . '
+			SET user_last_action = ' . $now . ',
+				user_total_time = user_total_time + ' . $elapsed . '
+			WHERE user_id = ' . $userId;
+		$this->db->sql_query($sql);
+
+		if ($elapsed > 0)
 		{
-			$sql = 'UPDATE ' . $this->TABLE_ONLINE_TIME_DAYS . "
-				SET day_total_time = day_total_time + $new_time_to_add
-				WHERE user_id = $user_id
-					AND day = $today";
-			$this->db->sql_query($sql);
+			$this->add_elapsed_time_to_days($userId, $lastAction, $now);
 		}
-		else
+	}
+
+	/**
+	 * Reads total and average daily time for one member.
+	 *
+	 * @param int $userId Member whose profile is being viewed.
+	 * @return array{total: int, average: int}
+	 */
+	public function get_member_statistics($userId)
+	{
+		$userId = (int) $userId;
+		$sql = 'SELECT user_total_time
+			FROM ' . $this->onlineTimeTable . '
+			WHERE user_id = ' . $userId;
+		$result = $this->db->sql_query($sql);
+		$total = (int) $this->db->sql_fetchfield('user_total_time');
+		$this->db->sql_freeresult($result);
+
+		$sql = 'SELECT AVG(day_total_time) AS average_time
+			FROM ' . $this->onlineTimeDaysTable . '
+			WHERE user_id = ' . $userId;
+		$result = $this->db->sql_query($sql);
+		$average = (int) $this->db->sql_fetchfield('average_time');
+		$this->db->sql_freeresult($result);
+
+		return array(
+			'total' => $total,
+			'average' => $average,
+		);
+	}
+
+	/**
+	 * Formats a stored duration for the current user's language.
+	 *
+	 * @param int $seconds Duration in seconds.
+	 * @return string
+	 */
+	public function format_duration($seconds)
+	{
+		return $this->formatter->format($seconds);
+	}
+
+	protected function insert_online_time($userId, $now)
+	{
+		$sql = 'INSERT INTO ' . $this->onlineTimeTable . ' ' . $this->db->sql_build_array('INSERT', array(
+			'user_id' => (int) $userId,
+			'user_last_action' => (int) $now,
+			'user_total_time' => 0,
+		));
+		$this->db->sql_query($sql);
+	}
+
+	protected function add_elapsed_time_to_days($userId, $start, $end)
+	{
+		$cursor = (int) $start;
+		while ($cursor < $end)
 		{
-			$sql = 'INSERT INTO ' . $this->TABLE_ONLINE_TIME_DAYS . ' ' . $this->db->sql_build_array('INSERT', array(
-					'user_id'			=> $user_id,
-					'day'				=> (int) $today,
-					'day_total_time'	=> $new_time_to_add
-			));
-			$this->db->sql_query($sql);
+			$day = strtotime('today', $cursor);
+			$nextDay = strtotime('+1 day', $day);
+			$segmentEnd = min($end, $nextDay);
+			$seconds = $segmentEnd - $cursor;
+			$this->add_time_to_day($userId, $day, $seconds);
+			$cursor = $segmentEnd;
 		}
+	}
+
+	protected function add_time_to_day($userId, $day, $seconds)
+	{
+		$sql = 'UPDATE ' . $this->onlineTimeDaysTable . '
+			SET day_total_time = day_total_time + ' . (int) $seconds . '
+			WHERE user_id = ' . (int) $userId . '
+				AND day = ' . (int) $day;
+		$this->db->sql_query($sql);
+
+		if ($this->db->sql_affectedrows() > 0)
+		{
+			return;
+		}
+
+		$sql = 'INSERT INTO ' . $this->onlineTimeDaysTable . ' ' . $this->db->sql_build_array('INSERT', array(
+			'user_id' => (int) $userId,
+			'day' => (int) $day,
+			'day_total_time' => (int) $seconds,
+		));
+		$this->db->sql_query($sql);
 	}
 }

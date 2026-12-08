@@ -1,32 +1,22 @@
 {
 	"name": "wolfsblvt/onlinetime",
 	"type": "phpbb-extension",
-	"description": "Keeps track of user total and average online time. Adds it to the user profile.",
-	"homepage": "http://pinkes-forum.de/dev/find.php?ext=onlinetime",
-	"version": "1.1.1",
-	"time": "2014-12-31",
-	"keywords": ["phpbb", "extension", "onlinetime"],
-	"license": "GPL-2.0",
+	"description": "Tracks member online time and shows totals on profiles.",
+	"version": "2.0.0-dev",
+	"license": "GPL-2.0-only",
 	"authors": [
 		{
 			"name": "Wolfsblvt",
-			"homepage": "http://www.pinkes-forum.de/",
-			"email": "wolfsblvt@gmx.de",
 			"role": "Developer"
 		}
 	],
 	"require": {
-		"php": ">=5.4.0"
+		"php": ">=7.1.3"
 	},
 	"extra": {
 		"display-name": "User Online Time",
 		"soft-require": {
-			"phpbb/phpbb": ">=3.1.0,<3.2.*@dev"
-		},
-		"version-check": {
-			"host": "pinkes-forum.de",
-			"directory": "/dev/onlinetime",
-			"filename": "version.json"
+			"phpbb/phpbb": ">=3.3.0,<3.4.0"
 		}
 	}
 }

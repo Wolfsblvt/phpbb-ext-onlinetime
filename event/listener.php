@@ -1,30 +1,17 @@
 <?php
-/**
- * 
- * User Online Time
- * 
- * @copyright (c) 2014 Wolfsblvt ( www.pinkes-forum.de )
- * @license http://opensource.org/licenses/gpl-2.0.php GNU General Public License v2
- * @author Wolfsblvt
- */
 
 namespace wolfsblvt\onlinetime\event;
 
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
-/**
- * Event listener
- */
+/** Connects phpBB events to online-time tracking, profile display, and preferences. */
 class listener implements EventSubscriberInterface
 {
 	/** @var \wolfsblvt\onlinetime\core\onlinetime */
 	protected $onlinetime;
 
-	/** @var \phpbb\db\driver\driver_interface */
-	protected $db;
-
-	/** @var \phpbb\path_helper */
-	protected $path_helper;
+	/** @var \phpbb\auth\auth */
+	protected $auth;
 
 	/** @var \phpbb\template\template */
 	protected $template;
@@ -36,132 +23,134 @@ class listener implements EventSubscriberInterface
 	protected $request;
 
 	/**
-	 * Constructor of event listener
-	 *
-	 * @param \wolfsblvt\onlinetime\core\onlinetime	$onlinetime		Online Time
-	 * @param \phpbb\db\driver\driver_interface		$db				Database
-	 * @param \phpbb\path_helper					$path_helper	phpBB path helper
-	 * @param \phpbb\template\template				$template		Template object
-	 * @param \phpbb\user							$user			User object
+	 * @param \wolfsblvt\onlinetime\core\onlinetime $onlinetime
+	 * @param \phpbb\auth\auth $auth
+	 * @param \phpbb\template\template $template
+	 * @param \phpbb\user $user
+	 * @param \phpbb\request\request $request
 	 */
-	public function __construct(\wolfsblvt\onlinetime\core\onlinetime $onlinetime, \phpbb\db\driver\driver_interface $db, \phpbb\path_helper $path_helper, \phpbb\template\template $template, \phpbb\user $user, \phpbb\request\request $request)
-	{
+	public function __construct(
+		\wolfsblvt\onlinetime\core\onlinetime $onlinetime,
+		\phpbb\auth\auth $auth,
+		\phpbb\template\template $template,
+		\phpbb\user $user,
+		\phpbb\request\request $request
+	) {
 		$this->onlinetime = $onlinetime;
-		$this->db = $db;
-		$this->path_helper = $path_helper;
+		$this->auth = $auth;
 		$this->template = $template;
 		$this->user = $user;
 		$this->request = $request;
-
-		$this->ext_root_path = 'ext/wolfsblvt/onlinetime';
 	}
 
-	/**
-	 * Assign functions defined in this class to event listeners in the core
-	 *
-	 * @return array
-	 */
-	static public function getSubscribedEvents()
+	/** @return array<string, string> */
+	public static function getSubscribedEvents()
 	{
 		return array(
-			'core.user_setup'						=> 'page_load',
-			'core.page_header'						=> 'assign_template_vars',
-			'core.memberlist_view_profile'			=> 'add_onlinetime_to_memberlist_view_profile',
-			'core.permissions'						=> 'add_permissions',
-
-			'core.ucp_prefs_personal_data'			=> 'ucp_prefs_get_data',
-			'core.ucp_prefs_personal_update_data'	=> 'ucp_prefs_set_data',
+			'core.user_setup' => 'track_user',
+			'core.memberlist_view_profile' => 'show_member_profile',
+			'core.permissions' => 'add_permissions',
+			'core.ucp_prefs_personal_data' => 'load_user_preferences',
+			'core.ucp_prefs_personal_update_data' => 'save_user_preferences',
 		);
 	}
 
-	/**
-	 * Adds functionality to page_header
-	 *
-	 * @param object $event The event object
-	 * @return void
-	 */
-	public function page_load($event)
+	/** @param \phpbb\event\data $event */
+	public function track_user($event)
 	{
-		// Updates the user online time
-		$this->onlinetime->update_user_online_time();
+		$this->onlinetime->track_current_user();
 	}
 
-	/**
-	 * Add custom permissions language variables
-	 *
-	 * @param object $event The event object
-	 * @return void
-	 */
+	/** @param \phpbb\event\data $event */
+	public function show_member_profile($event)
+	{
+		$this->user->add_lang_ext('wolfsblvt/onlinetime', 'onlinetime');
+
+		$member = $event['member'];
+		$memberId = (int) $member['user_id'];
+		$currentUserId = (int) $this->user->data['user_id'];
+		$isInvisible = empty($event['session_viewonline']);
+		$isHidden = !empty($member['wolfsblvt_onlinetime_hide']);
+		$canSeeHiddenUsers = $this->auth->acl_get('u_viewonline');
+
+		$canView = $this->auth->acl_get('u_onlinetime_view')
+			&& (!$isInvisible || $memberId === $currentUserId || $canSeeHiddenUsers)
+			&& (!$isHidden || $memberId === $currentUserId || $canSeeHiddenUsers);
+
+		if (!$canView)
+		{
+			$this->template->assign_vars(array(
+				'ONLINETIME_CAN_SEE' => false,
+			));
+
+			return;
+		}
+
+		$this->user->add_lang_ext('wolfsblvt/onlinetime', 'formatter');
+		$statistics = $this->onlinetime->get_member_statistics($memberId);
+
+		$this->template->assign_vars(array(
+			'ONLINETIME_CAN_SEE' => true,
+			'ONLINETIME_TOTAL' => $this->onlinetime->format_duration($statistics['total']),
+			'ONLINETIME_AVERAGE' => $this->user->lang(
+				'ONLINETIME_AVERAGE',
+				$this->onlinetime->format_duration($statistics['average'])
+			),
+		));
+	}
+
+	/** @param \phpbb\event\data $event */
 	public function add_permissions($event)
 	{
-		return;
 		$permissions = $event['permissions'];
-		$permissions['u_similar_topics'] = array('lang' => 'ACL_U_SIMILARTOPICS', 'cat' => 'misc');
+		$permissions['u_onlinetime_view'] = array(
+			'lang' => 'ACL_U_ONLINETIME_VIEW',
+			'cat' => 'misc',
+		);
 		$event['permissions'] = $permissions;
 	}
 
-	/**
-	 * Get user's option and display it in UCP Prefs View page
-	 *
-	 * @param object $event The event object
-	 * @return void
-	 */
-	public function ucp_prefs_get_data($event)
+	/** @param \phpbb\event\data $event */
+	public function load_user_preferences($event)
 	{
-		// Request the user option vars and add them to the data array
-		$event['data'] = array_merge($event['data'], array(
-			'wolfsblvt_onlinetime_hide'	=> $this->request->variable('wolfsblvt_onlinetime_hide', (int) $this->user->data['wolfsblvt_onlinetime_hide']),
-		));
+		if (!$this->auth->acl_get('u_hideonline'))
+		{
+			return;
+		}
 
-		// Output the data vars to the template (except on form submit)
+		$defaultHideOnlineTime = $event['submit']
+			? 0
+			: (int) $this->user->data['wolfsblvt_onlinetime_hide'];
+		$hideOnlineTime = $this->request->variable(
+			'wolfsblvt_onlinetime_hide',
+			$defaultHideOnlineTime
+		);
+		// phpBB filters event data back to its original top-level keys; update nested arrays through its event API.
+		$event->update_subarray('data', 'wolfsblvt_onlinetime_hide', $hideOnlineTime);
+
 		if (!$event['submit'])
 		{
-			$data = $event['data'];
 			$this->user->add_lang_ext('wolfsblvt/onlinetime', 'onlinetime');
 			$this->template->assign_vars(array(
-				'S_ONLINETIME_USER_HIDE'	=> $data['wolfsblvt_onlinetime_hide'],
+				'S_ONLINETIME_CAN_HIDE' => true,
+				'S_ONLINETIME_USER_HIDE' => (bool) $hideOnlineTime,
 			));
 		}
 	}
 
-	/**
-	 * Add user's option state into the sql_array
-	 *
-	 * @param object $event The event object
-	 * @return void
-	 */
-	public function ucp_prefs_set_data($event)
+	/** @param \phpbb\event\data $event */
+	public function save_user_preferences($event)
 	{
+		if (!$this->auth->acl_get('u_hideonline'))
+		{
+			return;
+		}
+
 		$data = $event['data'];
-		$event['sql_ary'] = array_merge($event['sql_ary'], array(
-			'wolfsblvt_onlinetime_hide' => $data['wolfsblvt_onlinetime_hide'],
-		));
-	}
-
-	/**
-	 * Adds the online time to user profile if it can be displayed
-	 * 
-	 * @param object $event The event object
-	 * @return void
-	 */
-	public function add_onlinetime_to_memberlist_view_profile($event)
-	{
-		$member_id = $event['member']['user_id'];
-		$is_invisible = ((isset($event['session_viewonline'])) ? $event['session_viewonline'] :	0) ? false : true;
-
-		$this->onlinetime->add_onlinetime_to_memberlist_view_profile($member_id, $is_invisible);
-	}
-
-	/**
-	 * Assigns the global template vars
-	 * 
-	 * @return void
-	 */
-	public function assign_template_vars()
-	{
-		$this->template->assign_vars(array(
-			'T_EXT_ONLINETIME_PATH'				=> $this->path_helper->get_web_root_path() . $this->ext_root_path,
-			'T_EXT_ONLINETIME_THEME_PATH'		=> $this->path_helper->get_web_root_path() . $this->ext_root_path . '/styles/' . $this->user->style['style_path'] . '/theme',
-		));
+		$event->update_subarray(
+			'sql_ary',
+			'wolfsblvt_onlinetime_hide',
+			(int) $data['wolfsblvt_onlinetime_hide']
+		);
 	}
 }
