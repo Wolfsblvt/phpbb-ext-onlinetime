@@ -50,16 +50,20 @@ class onlinetime
 	/**
 	 * Adds elapsed time for the signed-in user when their previous request is recent.
 	 *
+	 * Simultaneous requests from one member are expected (several tabs, prefetching). Each interval is
+	 * claimed with a compare-and-set on the last action, so only one request adds it.
+	 *
 	 * @return void
 	 */
 	public function track_current_user()
 	{
-		$userId = (int) $this->user->data['user_id'];
-		if ($userId <= ANONYMOUS)
+		// phpBB sets is_registered only for signed-in normal and founder accounts: guests and bots are skipped.
+		if (empty($this->user->data['is_registered']))
 		{
 			return;
 		}
 
+		$userId = (int) $this->user->data['user_id'];
 		$now = time();
 		$sql = 'SELECT user_last_action, user_total_time
 			FROM ' . $this->onlineTimeTable . '
@@ -85,8 +89,15 @@ class onlinetime
 		$sql = 'UPDATE ' . $this->onlineTimeTable . '
 			SET user_last_action = ' . $now . ',
 				user_total_time = user_total_time + ' . $elapsed . '
-			WHERE user_id = ' . $userId;
+			WHERE user_id = ' . $userId . '
+				AND user_last_action = ' . $lastAction;
 		$this->db->sql_query($sql);
+
+		if ((int) $this->db->sql_affectedrows() < 1)
+		{
+			// Another request of the same member has already claimed this interval.
+			return;
+		}
 
 		if ($elapsed > 0)
 		{
@@ -134,6 +145,28 @@ class onlinetime
 		return $this->formatter->format($seconds);
 	}
 
+	/**
+	 * Removes all recorded time of deleted members.
+	 *
+	 * @param int[] $userIds
+	 * @return void
+	 */
+	public function delete_members($userIds)
+	{
+		$userIds = array_map('intval', $userIds);
+		if (empty($userIds))
+		{
+			return;
+		}
+
+		foreach (array($this->onlineTimeTable, $this->onlineTimeDaysTable) as $table)
+		{
+			$sql = 'DELETE FROM ' . $table . '
+				WHERE ' . $this->db->sql_in_set('user_id', $userIds);
+			$this->db->sql_query($sql);
+		}
+	}
+
 	protected function insert_online_time($userId, $now)
 	{
 		$sql = 'INSERT INTO ' . $this->onlineTimeTable . ' ' . $this->db->sql_build_array('INSERT', array(
@@ -141,7 +174,23 @@ class onlinetime
 			'user_last_action' => (int) $now,
 			'user_total_time' => 0,
 		));
-		$this->db->sql_query($sql);
+		// A simultaneous first request may have inserted the row already; its zero start is the same.
+		$this->try_query($sql);
+	}
+
+	/**
+	 * Runs a statement that may lose a race against the same insert, without showing an SQL error page.
+	 *
+	 * @param string $sql
+	 * @return bool Whether the statement succeeded.
+	 */
+	protected function try_query($sql)
+	{
+		$this->db->sql_return_on_error(true);
+		$succeeded = (bool) $this->db->sql_query($sql);
+		$this->db->sql_return_on_error(false);
+
+		return $succeeded;
 	}
 
 	protected function add_elapsed_time_to_days($userId, $start, $end)
@@ -160,22 +209,26 @@ class onlinetime
 
 	protected function add_time_to_day($userId, $day, $seconds)
 	{
-		$sql = 'UPDATE ' . $this->onlineTimeDaysTable . '
+		$update = 'UPDATE ' . $this->onlineTimeDaysTable . '
 			SET day_total_time = day_total_time + ' . (int) $seconds . '
 			WHERE user_id = ' . (int) $userId . '
 				AND day = ' . (int) $day;
-		$this->db->sql_query($sql);
+		$this->db->sql_query($update);
 
 		if ($this->db->sql_affectedrows() > 0)
 		{
 			return;
 		}
 
-		$sql = 'INSERT INTO ' . $this->onlineTimeDaysTable . ' ' . $this->db->sql_build_array('INSERT', array(
+		$insert = 'INSERT INTO ' . $this->onlineTimeDaysTable . ' ' . $this->db->sql_build_array('INSERT', array(
 			'user_id' => (int) $userId,
 			'day' => (int) $day,
 			'day_total_time' => (int) $seconds,
 		));
-		$this->db->sql_query($sql);
+		if (!$this->try_query($insert))
+		{
+			// Another request created the day row in between; add to it instead.
+			$this->db->sql_query($update);
+		}
 	}
 }

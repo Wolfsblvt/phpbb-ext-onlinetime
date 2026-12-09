@@ -52,6 +52,7 @@ class listener implements EventSubscriberInterface
 			'core.permissions' => 'add_permissions',
 			'core.ucp_prefs_personal_data' => 'load_user_preferences',
 			'core.ucp_prefs_personal_update_data' => 'save_user_preferences',
+			'core.delete_user_after' => 'delete_member_data',
 		);
 	}
 
@@ -59,6 +60,12 @@ class listener implements EventSubscriberInterface
 	public function track_user($event)
 	{
 		$this->onlinetime->track_current_user();
+	}
+
+	/** @param \phpbb\event\data $event */
+	public function delete_member_data($event)
+	{
+		$this->onlinetime->delete_members($event['user_ids']);
 	}
 
 	/** @param \phpbb\event\data $event */

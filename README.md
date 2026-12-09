@@ -14,7 +14,7 @@ It is not released yet (version 2.0.0-dev): you install it from this repository'
 - **A say over their own time.** Members with the permission to hide their online status get a "Hide my online time on my profile" setting. Hiding their online status hides the time too.
 - **Who can look.** The permission **Can view members' online time** controls it; registered users get it by default. Members who can view hidden users also see hidden times.
 
-Time is counted for signed-in members. The gap between two page requests is added when it is shorter than the board's "View online time span" setting. Hiding the time only hides it; it is still recorded.
+Time is counted for signed-in members; bots are not counted. The gap between two page requests is added when it is shorter than the board's "View online time span" setting, and only once when several requests arrive at the same time. Hiding the time only hides it; it is still recorded. Deleting a member deletes their recorded time.
 
 English and German are included.
 
@@ -22,7 +22,7 @@ English and German are included.
 
 You need phpBB 3.3 and the PHP version named in [`composer.json`](composer.json). It has been tried on phpBB 3.3.19 with PHP 8.3 and the prosilver style; other versions are untested.
 
-> **Coming from the phpBB 3.1 version?** There is no upgrade path. Disable the old extension and delete its data in **Manage extensions** first. This removes the recorded times.
+> **Coming from the phpBB 3.1 version (1.x)?** The recorded times carry over. Disable the old extension in **Manage extensions**, but do **not** delete its data: that would remove the recorded times. Then replace the folder `ext/wolfsblvt/onlinetime` with this one and enable it. It takes over the old tables, the members' hide setting and the view permission as they are, and adds the setting and the permission where 1.0.0 did not have them yet.
 
 1. From your board's root folder:
 
@@ -32,12 +32,12 @@ You need phpBB 3.3 and the PHP version named in [`composer.json`](composer.json)
 
 2. In the administration panel open **Customise → Manage extensions** and enable **User Online Time**.
 
-A member profile now shows **Time spent online**. It starts at zero, because only time after enabling is counted.
+A member profile now shows **Time spent online**. On a new install it starts at zero, because only time after enabling is counted.
 
 ## Known limits
 
-- Deleting a member does not delete their recorded online time from the database.
-- Disabling the extension keeps the data. **Delete data** in **Manage extensions** removes it.
+- Disabling the extension keeps the data. **Delete data** in **Manage extensions** removes the totals, the hide setting and the permission, but leaves the per-day table (`phpbb_online_time_days`) and its rows behind. Drop that table by hand if the data must be gone.
+- Rows recorded before this version for bots, or for members who were deleted before this version, stay in the tables.
 - Days are split by the web server's time zone.
 
 ## More

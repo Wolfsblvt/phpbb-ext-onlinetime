@@ -10,7 +10,7 @@ The repository root is the extension folder itself: it is installed as `ext/wolf
 | --- | --- | --- |
 | `composer.json`, `ext.php` | Extension metadata and entry class | phpBB finds an extension by these |
 | `config/` | Service wiring and table names | Loaded by convention |
-| `event/listener.php` | Every phpBB event hook: tracking, profile display, permission, member setting | The only place that touches phpBB's request flow |
+| `event/listener.php` | Every phpBB event hook: tracking, profile display, permission, member setting, member deletion | The only place that touches phpBB's request flow |
 | `core/` | Recording and reading time (`onlinetime.php`), duration text (`formatter.php`) | Logic kept apart from the event hooks |
 | `migrations/` | Two tables, one column on the users table, the view permission | phpBB runs these on enable and on data deletion |
 | `language/en/`, `language/de/` | All user-facing text | Loaded by convention |
