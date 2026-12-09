@@ -69,7 +69,8 @@ class listener implements EventSubscriberInterface
 		$member = $event['member'];
 		$memberId = (int) $member['user_id'];
 		$currentUserId = (int) $this->user->data['user_id'];
-		$isInvisible = empty($event['session_viewonline']);
+		// The member's own setting, not their current session: someone who is merely offline is not hiding.
+		$isInvisible = empty($member['user_allow_viewonline']);
 		$isHidden = !empty($member['wolfsblvt_onlinetime_hide']);
 		$canSeeHiddenUsers = $this->auth->acl_get('u_viewonline');
 
