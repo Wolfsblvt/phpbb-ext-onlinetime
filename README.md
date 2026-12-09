@@ -36,7 +36,8 @@ A member profile now shows **Time spent online**. On a new install it starts at 
 
 ## Known limits
 
-- Disabling the extension keeps the data. **Delete data** in **Manage extensions** removes the totals, the hide setting and the permission, but leaves the per-day table (`phpbb_online_time_days`) and its rows behind. Drop that table by hand if the data must be gone.
+- Disabling the extension keeps the data. **Delete data** in **Manage extensions** removes the totals, the per-day times, the hide setting and the permission.
+- If you used **Delete data** with an earlier 2.0.0-dev copy, the per-day table (`phpbb_online_time_days`) is still there. Update the files, purge the cache, then enable the extension and delete its data again.
 - Rows recorded before this version for bots, or for members who were deleted before this version, stay in the tables.
 - Days are split by the web server's time zone.
 
