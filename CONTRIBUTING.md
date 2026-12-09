@@ -4,6 +4,8 @@
 
 How to propose a change to User Online Time, a small phpBB extension with one maintainer.
 
+The [account-wide contribution guide](https://github.com/Wolfsblvt/.github/blob/main/CONTRIBUTING.md) also applies, including its terms on contribution licensing and its note on disclosing generative-AI assistance. This page adds what is specific to this repository.
+
 ## Pull requests
 
 - Open a pull request against `main`. Keep it to one change, and say what you tried it on.
